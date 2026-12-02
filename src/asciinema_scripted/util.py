@@ -1,4 +1,5 @@
-from .cast import AsciiCast, Event, MarkerEvent
+from .cast import AsciiCast
+from .event import Event, MarkerEvent
 
 
 def marker_md_list(

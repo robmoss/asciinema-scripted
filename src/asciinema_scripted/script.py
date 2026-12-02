@@ -3,23 +3,21 @@ import json
 import numpy as np
 import os
 import pexpect
-import re
 import tempfile
 import time
-import tomli
+import tomllib
 import tomli_w
 
 from pathlib import Path
-from typing import Any, Self, override
+from typing import Any, Self
 
-from .cast import (
-    AsciiCast,
-    Header,
-    Event,
-    Filter,
-    OutputEvent,
-    MarkerEvent,
-    CommentEvent,
+from .cast import AsciiCast, Filter
+from .event import Event, MarkerEvent, CommentEvent
+from .filters import (
+    RegexReplacementFilter,
+    StartMarkerFilter,
+    EndMarkerFilter,
+    CommentFilter,
 )
 
 
@@ -46,82 +44,6 @@ class Marker(Action):
 @dataclasses.dataclass
 class Comment(Action):
     comment: str
-
-
-@dataclasses.dataclass
-class RegexReplacementFilter(Filter):
-    regex: str
-    replacement: str
-
-    def modify_event(self, event: Event) -> Event:
-        if isinstance(event, OutputEvent):
-            new_data = re.sub(self.regex, self.replacement, event.data)
-            return dataclasses.replace(event, data=new_data)
-        else:
-            return event
-
-    @override
-    def apply(self, header: Header, events: list[Event]) -> list[Event]:
-        new_events = [self.modify_event(event) for event in events]
-        return new_events
-
-
-@dataclasses.dataclass
-class StartMarkerFilter(Filter):
-    start_label: str
-
-    @override
-    def apply(self, header: Header, events: list[Event]) -> list[Event]:
-        new_events = []
-        started = False
-        for event in events:
-            if started:
-                new_events.append(event)
-            elif isinstance(event, MarkerEvent):
-                if event.label == self.start_label:
-                    started = True
-        return new_events
-
-
-@dataclasses.dataclass
-class EndMarkerFilter(Filter):
-    end_label: str
-
-    @override
-    def apply(self, header: Header, events: list[Event]) -> list[Event]:
-        new_events: list[Event] = []
-        for event in events:
-            if isinstance(event, MarkerEvent):
-                if event.label == self.end_label:
-                    break
-            new_events.append(event)
-        return new_events
-
-
-@dataclasses.dataclass
-class CommentFilter(Filter):
-    def modify_event(
-        self, event: Event, num_cols: int, num_rows: int
-    ) -> Event:
-        if not isinstance(event, CommentEvent):
-            return event
-        if event.top:
-            line_num = 1
-        else:
-            line_num = num_rows
-        # NOTE: display comments with reversed foreground/background colours.
-        rev_start = '\u001b[7m'
-        rev_end = '\u001b[m'
-        comment = f'{rev_start}{event.comment:^{num_cols}}{rev_end}'
-        data = f'\u001b[s\u001b[{line_num};1H{comment}\u001b[u'
-        return OutputEvent(event.time, data)
-
-    @override
-    def apply(self, header: Header, events: list[Event]) -> list[Event]:
-        w = header.width
-        h = header.height
-        new_events = [self.modify_event(event, w, h) for event in events]
-        return new_events
 
 
 def parse_filter(filter_tbl: dict[str, Any]) -> Filter:
@@ -165,7 +87,7 @@ def parse_actions(
 
 
 def send_line(
-    proc: 'pexpect.spawn[str]',
+    proc: pexpect.spawn[str],
     content: str,
     rng: np.random.Generator,
     typing_delay: tuple[float, float],
@@ -314,7 +236,7 @@ class Script:
     @classmethod
     def from_toml(cls, toml_file: str | Path) -> Self:
         with open(toml_file, 'rb') as f:
-            data = tomli.load(f)
+            data = tomllib.load(f)
         return cls.from_dict(data)
 
     @classmethod

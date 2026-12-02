@@ -3,103 +3,119 @@ Provide wrapper classes for the asciinema file format (version 2).
 """
 
 import dataclasses
+
 import json
 import re
 from pathlib import Path
-from typing import Any, Self, override
+from typing import Any, Self
+
+from .event import (
+    TimeScale,
+    Event,
+    InputEvent,
+    OutputEvent,
+    MarkerEvent,
+    ResizeEvent,
+    ExitEvent,
+    merge_events,
+)
 
 
-@dataclasses.dataclass
-class Theme:
-    fg: str
-    bg: str
-    palette: list[str]
+type HeaderValue = str | int | float | dict[str, HeaderValue]
+type HeaderDict = dict[str, HeaderValue]
 
 
-@dataclasses.dataclass
-class Header:
-    version: int
-    width: int
-    height: int
-    timestamp: int | None = None
-    duration: float | None = None
-    idle_time_limit: float | None = None
-    command: str | None = None
-    title: str | None = None
-    env: dict[str, str] | None = None
-    theme: Theme | None = None
-
-    def as_data(self) -> dict[str, Any]:
-        return {
-            name: value
-            for (name, value) in dataclasses.asdict(self).items()
-            if value is not None
-        }
-
-
-@dataclasses.dataclass
-class Event:
-    time: float
-
-    def __post_init__(self) -> None:
-        self.event_id = self.__class__.__name__
-
-    def as_data(self) -> list[float | str] | None:
-        raise NotImplementedError()
-
-
-@dataclasses.dataclass
-class OutputEvent(Event):
-    data: str
-
-    @override
-    def as_data(self) -> list[float | str] | None:
-        return [self.time, 'o', self.data]
-
-
-@dataclasses.dataclass
-class InputEvent(Event):
-    data: str
-
-    @override
-    def as_data(self) -> list[float | str] | None:
-        return [self.time, 'i', self.data]
-
-
-@dataclasses.dataclass
-class MarkerEvent(Event):
-    label: str
-
-    @override
-    def as_data(self) -> list[float | str] | None:
-        return [self.time, 'm', self.label]
-
-
-@dataclasses.dataclass
-class CommentEvent(Event):
+def asciicast_version(header: HeaderDict) -> int:
     """
-    An event that updates the text in the GNU screen status bar.
+    Return the file format version number from an asciicast file header.
 
-    This is not a valid asciinema event, and must be converted into a valid
-    output event (e.g., by using :class:`CommentFilter`).
+    :param header: The parsed header dictionary.
+    :raises: ValueError if the version number is undefined or invalid.
     """
+    if 'version' not in header:
+        raise ValueError('File format version not found in header')
+    value = header['version']
+    if not isinstance(value, int):
+        raise ValueError(f'File format version is not an integer: {value}')
+    return value
 
-    top: bool
-    comment: str
 
-    @override
-    def as_data(self) -> list[float | str] | None:
-        raise ValueError('Comment events must be filtered')
+def asciicast_time_scale(header: HeaderDict) -> TimeScale:
+    """
+    Return the time scale used to define the time associated with an event in
+    an asciicast event stream.
+
+    :param header: The parsed header dictionary.
+    :raises: ValueError if asciicast version number cannot be identified, or
+        is invalid.
+    """
+    version = asciicast_version(header)
+    if version == 2:
+        return TimeScale.ABSOLUTE
+    elif version == 3:
+        return TimeScale.RELATIVE
+    else:
+        raise ValueError(f'Unsupported asciicast version: {version}')
 
 
-@dataclasses.dataclass
-class ResizeEvent(Event):
-    columns: int
-    rows: int
+def asciicast_terminal_width(header: HeaderDict) -> int:
+    """
+    Return the terminal width for an asciicast recording.
 
-    @override
-    def as_data(self) -> list[float | str] | None:
-        return [self.time, 'r', f'{self.columns}x{self.rows}']
+    :param header: The parsed header dictionary.
+    :raises: ValueError if the width cannot be identified, or is invalid.
+    """
+    version = asciicast_version(header)
+    if version == 2:
+        if 'width' not in header:
+            raise ValueError('Terminal width not defined')
+        width = header['width']
+    elif version == 3:
+        if 'term' not in header:
+            raise ValueError('Terminal width not defined')
+        term = header['term']
+        if not isinstance(term, dict):
+            raise ValueError('Terminal width not defined')
+        if 'cols' not in term:
+            raise ValueError('Terminal width not defined')
+        width = term['cols']
+    else:
+        raise ValueError(f'Unsupported asciicast version: {version}')
+
+    if not isinstance(width, int):
+        raise ValueError(f'Invalid terminal width: {width}')
+
+    return width
+
+
+def asciicast_terminal_height(header: HeaderDict) -> int:
+    """
+    Return the terminal height for an asciicast recording.
+
+    :param header: The parsed header dictionary.
+    :raises: ValueError if the height cannot be identified, or is invalid.
+    """
+    version = asciicast_version(header)
+    if version == 2:
+        if 'height' not in header:
+            raise ValueError('Terminal height not defined')
+        height = header['width']
+    elif version == 3:
+        if 'term' not in header:
+            raise ValueError('Terminal height not defined')
+        term = header['term']
+        if not isinstance(term, dict):
+            raise ValueError('Terminal height not defined')
+        if 'rows' not in term:
+            raise ValueError('Terminal height not defined')
+        height = term['rows']
+    else:
+        raise ValueError(f'Unsupported asciicast version: {version}')
+
+    if not isinstance(height, int):
+        raise ValueError(f'Invalid terminal height: {height}')
+
+    return height
 
 
 @dataclasses.dataclass
@@ -109,7 +125,7 @@ class Filter:
     def __post_init__(self) -> None:
         self.filter_id = self.__class__.__name__
 
-    def apply(self, header: Header, events: list[Event]) -> list[Event]:
+    def apply(self, header: HeaderDict, events: list[Event]) -> list[Event]:
         raise NotImplementedError()
 
 
@@ -119,7 +135,8 @@ class AsciiCast:
     An asciinema screencast.
     """
 
-    header: Header
+    header: HeaderDict
+    time_scale: TimeScale
     events: list[Event]
 
     def filter_events(self, filters: list[Filter]) -> Self:
@@ -129,43 +146,11 @@ class AsciiCast:
         return dataclasses.replace(self, events=event_list)
 
     def insert_events(self, events: list[Event]) -> Self:
-        if len(events) == 0:
-            return self
-        if len(self.events) == 0:
-            return dataclasses.replace(self, events=events)
-
-        event_times = [event.time for event in events]
-        if event_times != sorted(event_times):
-            raise ValueError('Events must be sorted chronologically')
-
-        new_events = []
-        next_event: Event | None = events[0]
-        remaining_events: list[Event] = events[1:]
-        for current_event in self.events:
-            if next_event is None or current_event.time <= next_event.time:
-                new_events.append(current_event)
-                continue
-
-            while next_event.time < current_event.time:
-                new_events.append(next_event)
-                if remaining_events:
-                    next_event = remaining_events[0]
-                    remaining_events = remaining_events[1:]
-                else:
-                    next_event = None
-                    break
-
-            new_events.append(current_event)
-
-        if next_event is not None:
-            new_events.append(next_event)
-        for event in remaining_events:
-            new_events.append(event)
-
+        new_events = merge_events(self.time_scale, self.events, events)
         return dataclasses.replace(self, events=new_events)
 
     @staticmethod
-    def load(cast_file: str | Path) -> 'AsciiCast':
+    def load(cast_file: str | Path) -> AsciiCast:
         """
         Load an asciinema screencast from ``cast_file``.
         """
@@ -174,9 +159,8 @@ class AsciiCast:
         return parse_cast(data)
 
     def to_lines(self) -> list[str]:
-        header_record = self.header.as_data()
         event_records = [event.as_data() for event in self.events]
-        records = [header_record] + event_records
+        records = [self.header] + event_records
         return [json.dumps(record) for record in records]
 
     def save(self, cast_file: str | Path) -> None:
@@ -193,13 +177,10 @@ class AsciiCast:
 def parse_cast(data: list[dict[str, Any]]) -> AsciiCast:
     if isinstance(data[0], dict):
         try:
-            header = Header(**data[0])
+            header: HeaderDict = data[0]
         except TypeError as e:
             raise ValueError('Invalid header data') from e
-        if header.version != 2:
-            raise ValueError(
-                f'Unsupported file format version {header.version}'
-            )
+        time_scale = asciicast_time_scale(header)
     else:
         raise ValueError('Missing asciicast header')
     events: list[Event] = []
@@ -231,9 +212,11 @@ def parse_cast(data: list[dict[str, Any]]) -> AsciiCast:
             event = ResizeEvent(time, columns=cols, rows=rows)
         elif event_code == 'm':
             event = MarkerEvent(time, data)
+        elif event_code == 'x':
+            event = ExitEvent(time, data)
         else:
             raise ValueError(
                 f'Invalid event code {event_code} on line {ix + 1}'
             )
         events.append(event)
-    return AsciiCast(header=header, events=events)
+    return AsciiCast(header=header, time_scale=time_scale, events=events)

@@ -4,16 +4,19 @@ A tool for scripting asciinema recordings and post-processing the results.
 
 from .cast import AsciiCast, Filter
 
+from .filters import (
+    RegexReplacementFilter,
+    StartMarkerFilter,
+    EndMarkerFilter,
+    CommentFilter,
+)
+
 from .script import (
     Script,
     Action,
     Input,
     Marker,
     Comment,
-    RegexReplacementFilter,
-    StartMarkerFilter,
-    EndMarkerFilter,
-    CommentFilter,
 )
 
 
