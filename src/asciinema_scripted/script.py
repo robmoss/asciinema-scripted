@@ -3,6 +3,8 @@ import json
 import numpy as np
 import os
 import pexpect
+import re
+import subprocess
 import tempfile
 import time
 import tomllib
@@ -106,6 +108,26 @@ def send_line(
     return final_delay
 
 
+def detect_asciinema_version() -> int:
+    """
+    Identify whether asciinema v2 or v3 is installed.
+    """
+    try:
+        result = subprocess.run(
+            ['asciinema', '--version'], capture_output=True, check=True
+        )
+    except FileNotFoundError as e:
+        e.add_note('Have you installed asciinema?')
+        raise
+
+    output = result.stdout.decode()
+    m = re.match('^asciinema ([0-9]+)\\.([0-9])+.*$', output)
+    if m is None:
+        raise ValueError(f'Cannot detect asciinema version: {output}')
+    major, _minor = m.groups()
+    return int(major)
+
+
 @dataclasses.dataclass
 class Script:
     output_file: str
@@ -144,7 +166,26 @@ class Script:
     def run(self, quiet: bool = False) -> None:
         rng = np.random.default_rng(seed=12345)
 
+        ac_version = detect_asciinema_version()
+        if ac_version not in [2, 3]:
+            raise ValueError(f'Unsupported asciinema version: {ac_version}')
+
         rec_args = ['--overwrite']
+
+        if self.cols is not None or self.rows is not None:
+            if ac_version == 2:
+                if self.cols is not None:
+                    rec_args.extend(['--cols', str(self.cols)])
+                if self.rows is not None:
+                    rec_args.extend(['--rows', str(self.rows)])
+            elif ac_version == 3:
+                col_str = f'{self.cols or ""}'
+                row_str = f'{self.rows or ""}'
+                rec_args.extend(['--window-size', f'{col_str}x{row_str}'])
+            else:
+                raise ValueError(
+                    f'Unsupported asciinema version: {ac_version}'
+                )
 
         # Add columns and rows, if defined.
         if self.cols is not None:
