@@ -1,7 +1,11 @@
 import dataclasses
 import re
+import sys
 
-from typing import override
+if sys.version_info >= (3, 12):
+    from typing import override
+else:
+    from typing_extensions import override
 
 from .cast import (
     Filter,

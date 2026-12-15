@@ -7,7 +7,7 @@ import dataclasses
 import json
 import re
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Self, TypeAlias
 
 from .event import (
     TimeScale,
@@ -20,9 +20,13 @@ from .event import (
     merge_events,
 )
 
+# NOTE: The type statement was added in Python 3.12 and is a syntax error when
+# using Python 3.11 or older.
+# type HeaderValue = str | int | float | dict[str, HeaderValue]
+# type HeaderDict = dict[str, HeaderValue]
 
-type HeaderValue = str | int | float | dict[str, HeaderValue]
-type HeaderDict = dict[str, HeaderValue]
+HeaderValue: TypeAlias = str | int | float | dict[str, 'HeaderValue']
+HeaderDict: TypeAlias = dict[str, HeaderValue]
 
 
 def asciicast_version(header: HeaderDict) -> int:
@@ -150,7 +154,7 @@ class AsciiCast:
         return dataclasses.replace(self, events=new_events)
 
     @staticmethod
-    def load(cast_file: str | Path) -> AsciiCast:
+    def load(cast_file: str | Path) -> 'AsciiCast':
         """
         Load an asciinema screencast from ``cast_file``.
         """
