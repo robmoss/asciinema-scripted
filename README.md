@@ -28,6 +28,8 @@ The code is distributed under the terms of the [BSD 3-Clause license](https://op
 
 ## Requirements
 
+`asciinema-scripted` supports both [version 2](https://docs.asciinema.org/manual/asciicast/v2/) **and** [version 3](https://docs.asciinema.org/manual/asciicast/v3/) of the `asciicast` file format.
+
 - [asciinema](https://docs.asciinema.org/) version 2.2.0 or newer.
 - [GNU Screen](https://www.gnu.org/software/screen/) for displaying comments.
 
