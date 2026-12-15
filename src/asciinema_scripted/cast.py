@@ -2,6 +2,8 @@
 Provide wrapper classes for the asciinema file format (version 2).
 """
 
+from __future__ import annotations
+
 import dataclasses
 
 import json
@@ -154,7 +156,7 @@ class AsciiCast:
         return dataclasses.replace(self, events=new_events)
 
     @staticmethod
-    def load(cast_file: str | Path) -> 'AsciiCast':
+    def load(cast_file: str | Path) -> AsciiCast:
         """
         Load an asciinema screencast from ``cast_file``.
         """
